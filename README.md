@@ -25,13 +25,6 @@ flowchart LR
     Monitoring -->|"通知"| SMS["SMS通知"]
 ```
 
-Cloud Functions 第2世代の実行基盤として Cloud Run を利用しています。  
-アップロード時はオブジェクト名・容量・`gs://` URI、削除時はオブジェクト名と
-`gs://` URIをメール本文に含めます。対象バケットのオブジェクトは30日後に削除され、
-アップロードと削除の両イベントに対して通知が送信されます。Gmail認証情報と通知先は
-Secret Manager から参照します。Cloud Function の失敗は ERROR ログを Cloud Monitoring の
-ログベースメトリクスで検知し、SMS通知チャンネルへ送信します。
-
 <br />
 
 # 実装結果
@@ -78,14 +71,9 @@ CSVには `searched_at`、検索語、順位、動画ID、タイトル、説明�
 
 ## Cloud Storage への CSV 出力
 
-- Cloud Scheduler が毎日 09:00（日本時間）に HTTP Cloud Function を実行
-- 登録した検索語ごとに YouTube Data API v3 で動画を最大 10 件検索
-- 検索日時、動画 ID、タイトル、チャンネル、公開日時、URL などを 1 つの CSV にまとめる
-- CSV を `{project_id}-youtube-summary-storage` バケットの `youtube-search/YYYY/MM/DD/` 配下へ保存
-- BigQuery への取り込みとグラフ出力は次段階で追加予定
-
 検索条件は Cloud Storage の `config/youtube-search.json` で管理します。
 初期内容は次のとおりです。
+
 
 ```json
 {
