@@ -16,38 +16,20 @@ Gmailアドレスなどの機密情報は、GCPの機密情報保護情報をま
 
 ```mermaid
 flowchart LR
-    User["ユーザー"] -->|"ファイルをアップロード"| Bucket["Cloud Storage<br/>&#123;project_id&#125;-event-notification"]
+    PC["PC"] -->|"ファイルをアップロード / 削除"| Storage["Cloud Storage"]
+    Storage -->|"Eventarc"| Function["Cloud Function<br/>第2世代 / Cloud Run"]
+    Function -->|"成功<br/>Gmail SMTP"| Gmail["Gmail通知<br/>ファイル名・容量・gs:// URI"]
 
-    Bucket -->|"object finalized"| UploadTrigger["Eventarc Trigger<br/>アップロード"]
-    Bucket -->|"object deleted"| DeleteTrigger["Eventarc Trigger<br/>削除"]
-
-    UploadTrigger --> UploadFunction["Cloud Functions 第2世代<br/>storage-upload-notifier-uploaded<br/>実行基盤: Cloud Run"]
-    DeleteTrigger --> DeleteFunction["Cloud Functions 第2世代<br/>storage-upload-notifier-deleted<br/>実行基盤: Cloud Run"]
-
-    Secrets["Secret Manager<br/>SMTP_CONFIG<br/>Gmailアドレス / アプリパスワード"] -. "実行時に取得" .-> UploadFunction
-    Secrets -. "実行時に取得" .-> DeleteFunction
-    
-    MailAddress["Secret Manager<br/>mail_address"] -. "Terraformが通知先に設定" .-> UploadFunction
-    MailAddress -. "Terraformが通知先に設定" .-> DeleteFunction
-
-    UploadFunction -->|"Gmail SMTP<br/>smtp.gmail.com:587 / STARTTLS"| Gmail["Gmail"]
-    DeleteFunction -->|"Gmail SMTP<br/>smtp.gmail.com:587 / STARTTLS"| Gmail
-
-    Gmail --> UploadMail["アップロード通知<br/>件名 / バケット / オブジェクト / サイズ / gs:// URI"]
-    Gmail --> DeleteMail["削除通知<br/>件名 / バケット / オブジェクト / gs:// URI"]
-
-    EventarcSA["Service Account<br/>eventarc-storage-trigger"] -. "Eventarc呼び出し" .-> UploadTrigger
-    EventarcSA -. "Eventarc呼び出し" .-> DeleteTrigger
-
-    FunctionSA["Function Service Account"] -. "Secret Manager参照<br/>SMTP_CONFIG" .-> Secrets
-    UploadFunction -. "実行ID" .-> FunctionSA
-    DeleteFunction -. "実行ID" .-> FunctionSA
+    Function -->|"ERRORログ"| Monitoring["Cloud Monitoring<br/>Alert Policy"]
+    Monitoring -->|"通知"| SMS["SMS通知"]
 ```
 
 Cloud Functions 第2世代の実行基盤として Cloud Run を利用しています。  
 アップロード時はオブジェクト名・容量・`gs://` URI、削除時はオブジェクト名と
 `gs://` URIをメール本文に含めます。対象バケットのオブジェクトは30日後に削除され、
-アップロードと削除の両イベントに対して通知が送信されます。
+アップロードと削除の両イベントに対して通知が送信されます。Gmail認証情報と通知先は
+Secret Manager から参照します。Cloud Function の失敗は ERROR ログを Cloud Monitoring の
+ログベースメトリクスで検知し、SMS通知チャンネルへ送信します。
 
 
 # 実装結果
@@ -77,21 +59,13 @@ Cloud Functions 第2世代の実行基盤として Cloud Run を利用してい�
 
 ```mermaid
 flowchart LR
-    Scheduler["Cloud Scheduler<br/>毎日 09:00 日本時間<br/>youtube-data-summary-daily"] -->|"OIDC認証付き POST<br/>&#123; source: cloud-storage &#125;"| Function["Cloud Functions 第2世代<br/>youtube_data_summary<br/>Python 3.12 / Cloud Run基盤"]
+    Scheduler["Cloud Scheduler<br/>毎日定期実行"] --> Function["Cloud Function<br/>YouTubeデータ取得"]
+    Function -->|"検索"| YouTube["YouTube Data API"]
+    YouTube -->|"動画データ"| Function
+    Function -->|"CSV出力"| Storage["Cloud Storage"]
 
-    Config["Cloud Storage<br/>config/youtube-search.json<br/>search_terms / result_limit"] -. "検索条件を取得" .-> Function
-    Secret["Secret Manager<br/>youtube_api_key"] -. "YOUTUBE_API_KEY" .-> Function
-
-    Function -->|"検索クエリ<br/>part=snippet / type=video"| YouTube["YouTube Data API v3"]
-    YouTube -->|"動画データ<br/>最大50件 / 検索語"| Function
-
-    Function -->|"CSVを生成<br/>検索語 / 順位 / 動画情報 / URL"| Output["Cloud Storage<br/>&#123;project_id&#125;-youtube-summary-storage<br/>youtube-search/YYYY/MM/DD/"]
-
-    Function -. "Service Account<br/>Storage Object Creator / Viewer" .-> Output
-    FunctionSA["Function Service Account"] -. "OIDC呼び出し権限<br/>roles/run.invoker" .-> Function
-
-    Output -. "次段階<br/>未実装" .-> BigQuery["BigQuery"]
-    BigQuery -. "次段階<br/>未実装" .-> Graph["グラフ生成・ダウンロード"]
+    Storage -. "次段階・未実装" .-> BigQuery["BigQuery"]
+    BigQuery -. "次段階・未実装" .-> Graph["グラフ生成・ダウンロード"]
 ```
 
 CSVには `searched_at`、検索語、順位、動画ID、タイトル、説明、チャンネル、公開日時、サムネイルURL、動画URLが含まれます。
