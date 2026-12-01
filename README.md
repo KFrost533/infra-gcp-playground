@@ -75,6 +75,28 @@ Cloud Functions 第2世代の実行基盤として Cloud Run を利用してい�
 
 # 検証案2: Cloud Scheduler で定期実行 → Cloud Function で Youtube data 取得・CSV 出力 → Cloud Storage → BigQuery → グラフダウンロード 
 
+```mermaid
+flowchart LR
+    Scheduler["Cloud Scheduler<br/>毎日 09:00 日本時間<br/>youtube-data-summary-daily"] -->|"OIDC認証付き POST<br/>&#123; source: cloud-storage &#125;"| Function["Cloud Functions 第2世代<br/>youtube_data_summary<br/>Python 3.12 / Cloud Run基盤"]
+
+    Config["Cloud Storage<br/>config/youtube-search.json<br/>search_terms / result_limit"] -. "検索条件を取得" .-> Function
+    Secret["Secret Manager<br/>youtube_api_key"] -. "YOUTUBE_API_KEY" .-> Function
+
+    Function -->|"検索クエリ<br/>part=snippet / type=video"| YouTube["YouTube Data API v3"]
+    YouTube -->|"動画データ<br/>最大50件 / 検索語"| Function
+
+    Function -->|"CSVを生成<br/>検索語 / 順位 / 動画情報 / URL"| Output["Cloud Storage<br/>&#123;project_id&#125;-youtube-summary-storage<br/>youtube-search/YYYY/MM/DD/"]
+
+    Function -. "Service Account<br/>Storage Object Creator / Viewer" .-> Output
+    FunctionSA["Function Service Account"] -. "OIDC呼び出し権限<br/>roles/run.invoker" .-> Function
+
+    Output -. "次段階<br/>未実装" .-> BigQuery["BigQuery"]
+    BigQuery -. "次段階<br/>未実装" .-> Graph["グラフ生成・ダウンロード"]
+```
+
+CSVには `searched_at`、検索語、順位、動画ID、タイトル、説明、チャンネル、公開日時、サムネイルURL、動画URLが含まれます。
+
+
 ## Cloud Storage への CSV 出力
 
 - Cloud Scheduler が毎日 09:00（日本時間）に HTTP Cloud Function を実行
@@ -93,7 +115,7 @@ Cloud Functions 第2世代の実行基盤として Cloud Run を利用してい�
 }
 ```
 
-実行時刻は Cloud Scheduler モジュールの `schedule` と `timezone` で変更可能に。
+実行時刻は Cloud Scheduler モジュールの `schedule` と `timezone` で変更できます。
 
 ```sh
 gcloud secrets create youtube_api_key \
