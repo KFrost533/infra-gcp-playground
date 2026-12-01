@@ -9,7 +9,9 @@ Gmailアドレスなどの機密情報は、GCPの機密情報保護情報をま
 
 <br />
 
-# 検証案1: Cloud Storage → Cloud Run → Gmail
+# 検証案1
+
+Cloud Storage → Cloud Run → Gmail
 
 - Upload トリガー: CloudStorage へのファイルアップロード
 - Delete トリガー: CloudStorage のファイル 削除
