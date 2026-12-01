@@ -7,6 +7,7 @@ Gmailアドレスなどの機密情報は、GCPの機密情報保護情報をま
 
 <img src="./img/gcp-secretmanager.png"></img>
 
+<br />
 
 # 検証案1: Cloud Storage → Cloud Run → Gmail
 
@@ -31,6 +32,7 @@ Cloud Functions 第2世代の実行基盤として Cloud Run を利用してい�
 Secret Manager から参照します。Cloud Function の失敗は ERROR ログを Cloud Monitoring の
 ログベースメトリクスで検知し、SMS通知チャンネルへ送信します。
 
+<br />
 
 # 実装結果
 
@@ -54,8 +56,11 @@ Secret Manager から参照します。Cloud Function の失敗は ERROR ログ�
 
 - CloudFunctionが失敗した場合、Gmailで通知する機能追加済み。テスト中。
 
+<br />
 
-# 検証案2: Cloud Scheduler で定期実行 → Cloud Function で Youtube data 取得・CSV 出力 → Cloud Storage → BigQuery → グラフダウンロード 
+# 検証案2
+
+Cloud Scheduler で定期実行 → Cloud Function で Youtube data 取得・CSV 出力 → Cloud Storage → BigQuery → グラフダウンロード
 
 ```mermaid
 flowchart LR
@@ -100,6 +105,19 @@ printf '%s' 'YOUR_YOUTUBE_DATA_API_KEY' | \
   --project=parameter-store-505395
 ```
 
-# 検証案3: CloudFunctionsなど各種ログデータ → Data Sink → Cloud Storage → BigQuery
+<br />
+
+# 検証案3
 
 目的: Data Sinkの利用に慣れる。
+
+```mermaid
+flowchart LR
+    Logs["Cloud Functions / Cloud Storage<br/>各種ログ"] -->|"フィルター"| Sink["Cloud Logging<br/>Data Sink"]
+    Sink -->|"ログをエクスポート"| Storage["Cloud Storage<br/>ログ保管"]
+    Storage -. "次段階・未実装" .-> BigQuery["BigQuery"]
+```
+
+現時点では、Cloud Storage の Admin Activity 監査ログを Data Sink で
+専用の Cloud Storage バケットへエクスポートしています。BigQuery への取り込みは
+次段階です。
