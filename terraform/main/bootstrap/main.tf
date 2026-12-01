@@ -111,3 +111,10 @@ module "eventarc" {
 
   project_id = nonsensitive(local.gcp_account_id)
 }
+
+module "cloudlogging" {
+  source = "../module/cloudlogging"
+
+  project_id        = nonsensitive(local.gcp_account_id)
+  secret_project_id = var.gcp_secret_project_id
+}

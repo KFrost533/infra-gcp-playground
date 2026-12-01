@@ -3,16 +3,51 @@
 下記、GCP 検証案の概要です。
 それぞれterraformで実装していっています。
 
-Secret Manager に保存したシークレットを利用する構成です。
+Gmailアドレスなどの機密情報は、GCPの機密情報保護情報をまとめる専用アカウントの Secret Manager に保存したシークレットを利用する構成です。
 
 <img src="./img/gcp-secretmanager.png"></img>
 
 
-# 検証案①: Cloud Storage → Cloud Run → Gmail
+# 検証案1: Cloud Storage → Cloud Run → Gmail
 
-- 1: ファイルをCloud Storage にアップロードする。
-- 2: Eventarc でイベントを受け取り、Cloud Runに渡す
-- 3: Cloud Run から Gmail で通知(ファイル名 + 容量が本文に記載)
+- Upload トリガー: CloudStorage へのファイルアップロード
+- Delete トリガー: CloudStorage のファイル 削除
+- 通知先: Gmailアドレス (別アカウントのSecret Manager に保存したものをTerraform内で活用)
+
+```mermaid
+flowchart LR
+    User["ユーザー"] -->|"ファイルをアップロード"| Bucket["Cloud Storage<br/>&#123;project_id&#125;-event-notification"]
+
+    Bucket -->|"object finalized"| UploadTrigger["Eventarc Trigger<br/>アップロード"]
+    Bucket -->|"object deleted"| DeleteTrigger["Eventarc Trigger<br/>削除"]
+
+    UploadTrigger --> UploadFunction["Cloud Functions 第2世代<br/>storage-upload-notifier-uploaded<br/>実行基盤: Cloud Run"]
+    DeleteTrigger --> DeleteFunction["Cloud Functions 第2世代<br/>storage-upload-notifier-deleted<br/>実行基盤: Cloud Run"]
+
+    Secrets["Secret Manager<br/>SMTP_CONFIG<br/>Gmailアドレス / アプリパスワード"] -. "実行時に取得" .-> UploadFunction
+    Secrets -. "実行時に取得" .-> DeleteFunction
+    
+    MailAddress["Secret Manager<br/>mail_address"] -. "Terraformが通知先に設定" .-> UploadFunction
+    MailAddress -. "Terraformが通知先に設定" .-> DeleteFunction
+
+    UploadFunction -->|"Gmail SMTP<br/>smtp.gmail.com:587 / STARTTLS"| Gmail["Gmail"]
+    DeleteFunction -->|"Gmail SMTP<br/>smtp.gmail.com:587 / STARTTLS"| Gmail
+
+    Gmail --> UploadMail["アップロード通知<br/>件名 / バケット / オブジェクト / サイズ / gs:// URI"]
+    Gmail --> DeleteMail["削除通知<br/>件名 / バケット / オブジェクト / gs:// URI"]
+
+    EventarcSA["Service Account<br/>eventarc-storage-trigger"] -. "Eventarc呼び出し" .-> UploadTrigger
+    EventarcSA -. "Eventarc呼び出し" .-> DeleteTrigger
+
+    FunctionSA["Function Service Account"] -. "Secret Manager参照<br/>SMTP_CONFIG" .-> Secrets
+    UploadFunction -. "実行ID" .-> FunctionSA
+    DeleteFunction -. "実行ID" .-> FunctionSA
+```
+
+Cloud Functions 第2世代の実行基盤として Cloud Run を利用しています。  
+アップロード時はオブジェクト名・容量・`gs://` URI、削除時はオブジェクト名と
+`gs://` URIをメール本文に含めます。対象バケットのオブジェクトは30日後に削除され、
+アップロードと削除の両イベントに対して通知が送信されます。
 
 
 # 実装結果
@@ -33,14 +68,12 @@ Secret Manager に保存したシークレットを利用する構成です。
 <img src="./img/plan1/GCP-event-notification-SentMail.png"></img>
 
 
-# 検証案②: Cloud Function → Pub/Sub → Gmail
+## 改良案
 
-検証中。
-
-<br />
+- CloudFunctionが失敗した場合、Gmailで通知する機能追加済み。テスト中。
 
 
-# 検証案③: Youtube data → Cloud Function → Cloud Storage → BigQuery → グラフダウンロード 
+# 検証案2: Cloud Scheduler で定期実行 → Cloud Function で Youtube data 取得・CSV 出力 → Cloud Storage → BigQuery → グラフダウンロード 
 
 ## Cloud Storage への CSV 出力
 
@@ -60,15 +93,7 @@ Secret Manager に保存したシークレットを利用する構成です。
 }
 ```
 
-GCP コンソールの Cloud Storage から JSON ファイルを編集すると、Terraform の再適用なしで
-次回の Cloud Scheduler 実行から新しい値が反映されます。設定ファイルは30日経過で削除されません。
-検索条件の優先順位は「Cloud Storage の設定JSON、手動実行のリクエスト本文、
-Cloud Function の環境変数」です。
-
-実行時刻は Cloud Scheduler モジュールの `schedule` と `timezone` で変更できます。
-
-YouTube Data API キーはコードや `tfvars` に保存せず、Terraform の `gcp_secret_project_id`
-で指定したプロジェクトの Secret Manager に `youtube_api_key` という名前で登録してください。
+実行時刻は Cloud Scheduler モジュールの `schedule` と `timezone` で変更可能に。
 
 ```sh
 gcloud secrets create youtube_api_key \
@@ -78,3 +103,7 @@ printf '%s' 'YOUR_YOUTUBE_DATA_API_KEY' | \
   --data-file=- \
   --project=parameter-store-505395
 ```
+
+# 検証案3: CloudFunctionsなど各種ログデータ → Data Sink → Cloud Storage → BigQuery
+
+目的: Data Sinkの利用に慣れる。
