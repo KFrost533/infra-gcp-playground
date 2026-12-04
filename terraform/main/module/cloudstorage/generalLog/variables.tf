@@ -12,8 +12,3 @@ variable "location" {
   description = "Cloud Storage bucket location."
   type        = string
 }
-
-variable "storage_notification_function_source_dir" {
-  description = "Directory containing the Cloud Function source code."
-  type        = string
-}

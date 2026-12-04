@@ -7,7 +7,7 @@ data "archive_file" "youtube_data_summary_function_source" {
 
 resource "google_storage_bucket_object" "youtube_data" {
   name   = "yt-data-summary-${data.archive_file.youtube_data_summary_function_source.output_md5}.zip"
-  bucket = google_storage_bucket.source.name
+  bucket = var.function_source_bucket
   source = data.archive_file.youtube_data_summary_function_source.output_path
 }
 

@@ -29,23 +29,6 @@ data "google_secret_manager_secret_version" "smtp_config" {
   secret  = var.smtp_secret_name
 }
 
-data "google_secret_manager_secret_version" "youtube_api_key" {
-  project = var.secret_project_id
-  secret  = var.youtube_api_key_secret_name
-}
-
-resource "google_storage_bucket_iam_member" "youtube_output_writer" {
-  bucket = var.youtube_output_bucket
-  role   = "roles/storage.objectCreator"
-  member = "serviceAccount:${google_service_account.function.email}"
-}
-
-resource "google_storage_bucket_iam_member" "youtube_output_reader" {
-  bucket = var.youtube_output_bucket
-  role   = "roles/storage.objectViewer"
-  member = "serviceAccount:${google_service_account.function.email}"
-}
-
 resource "google_project_iam_member" "scheduler_invoker" {
   project = var.project_id
   role    = "roles/run.invoker"

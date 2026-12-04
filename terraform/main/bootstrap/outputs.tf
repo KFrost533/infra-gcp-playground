@@ -21,7 +21,7 @@ output "gcp_secret_id_account" {
 
 output "youtube_output_bucket" {
   description = "Cloud Storage bucket containing the YouTube search CSV files."
-  value       = module.cloudstorage.youtube_output_bucket
+  value       = module.cloudstorage_yt_data.youtube_output_bucket
 }
 
 output "youtube_scheduler_job_name" {

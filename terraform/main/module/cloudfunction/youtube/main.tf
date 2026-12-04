@@ -15,18 +15,13 @@ resource "google_project_service" "services" {
 resource "google_service_account" "function" {
   project      = var.project_id
   account_id   = var.service_account_id
-  display_name = "Storage upload notification function"
+  display_name = "YouTube data summary function"
 }
 
 resource "google_project_iam_member" "secret_accessor" {
   project = var.secret_project_id
   role    = "roles/secretmanager.secretAccessor"
   member  = "serviceAccount:${google_service_account.function.email}"
-}
-
-data "google_secret_manager_secret_version" "smtp_config" {
-  project = var.secret_project_id
-  secret  = var.smtp_secret_name
 }
 
 data "google_secret_manager_secret_version" "youtube_api_key" {
@@ -50,19 +45,6 @@ resource "google_project_iam_member" "scheduler_invoker" {
   project = var.project_id
   role    = "roles/run.invoker"
   member  = "serviceAccount:${google_service_account.function.email}"
-}
-
-locals {
-  storage_notification_events = {
-    uploaded = {
-      event_type    = "google.cloud.storage.object.v1.finalized"
-      function_name = "${var.storage_upload_notification_function_name}-uploaded"
-    }
-    deleted = {
-      event_type    = "google.cloud.storage.object.v1.deleted"
-      function_name = "${var.storage_upload_notification_function_name}-deleted"
-    }
-  }
 }
 
 resource "google_cloudfunctions2_function" "youtube_data_summary" {
